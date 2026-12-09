@@ -1,0 +1,1962 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PALM-TWIN 3D — แปลง 9R (CPI4)</title>
+
+  <!-- Google Fonts: Prompt (Thai) & Inter (Numbers/Tech) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'Inter', 'sans-serif'],
+            mono: ['Inter', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background-color: #060b16; color: #e2e8f0;
+      font-family: 'Prompt', 'Inter', sans-serif;
+    }
+    .glass-panel {
+      background: rgba(10, 16, 30, 0.84);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(6, 182, 212, 0.22);
+      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.55);
+    }
+    .glass-card {
+      background: rgba(17, 26, 46, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.35); }
+    ::-webkit-scrollbar-thumb { background: rgba(6, 182, 212, 0.35); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(6, 182, 212, 0.7); }
+
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      background: rgba(30, 41, 59, 0.9); height: 5px; border-radius: 999px; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #06b6d4; cursor: pointer;
+      box-shadow: 0 0 8px rgba(6, 182, 212, 0.8); border: 2px solid #e0f2fe;
+    }
+    .callout-badge {
+      position: absolute; transform: translate(-50%, -100%);
+      pointer-events: none; transition: opacity 0.2s ease; z-index: 15;
+    }
+    .callout-line {
+      width: 1px; height: 18px; margin: 0 auto;
+      background: linear-gradient(to bottom, rgba(6, 182, 212, 0.95), rgba(6, 182, 212, 0.05));
+    }
+    @keyframes pulse-glow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.9); }
+    }
+    .live-dot { animation: pulse-glow 2s infinite ease-in-out; }
+  </style>
+</head>
+<body class="select-none">
+
+  <!-- ==================== 3D VIEWPORT ==================== -->
+  <div id="viewport-container" class="fixed inset-0 w-full h-full z-0">
+    <canvas id="three-canvas" class="w-full h-full block"></canvas>
+    <div id="callouts-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+  </div>
+
+  <!-- ==================== PIPE DRAWING BANNER ==================== -->
+  <div id="pipe-draw-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 glass-panel px-4 py-2 rounded-2xl border-cyan-400/60 flex items-center gap-3">
+    <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 live-dot"></span>
+    <span class="text-xs font-medium text-cyan-200">โหมดวาดแนวท่อ: คลิกบนพื้นดิน 3D เพื่อวางจุด (<span id="pipe-pts-count">0</span> จุด)</span>
+    <button id="btn-finish-pipe" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-xs hover:bg-emerald-400 transition">บันทึกท่อ</button>
+    <button id="btn-cancel-pipe" class="px-2.5 py-1 rounded-lg bg-slate-700 text-slate-200 text-xs hover:bg-slate-600 transition">ยกเลิก</button>
+  </div>
+
+  <!-- ==================== TOP KPI HEADER BAR ==================== -->
+  <header class="fixed top-0 left-0 right-0 z-30 h-16 px-3 md:px-5 flex items-center justify-between glass-panel border-t-0 border-x-0">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5">
+      <button id="btn-toggle-left" class="p-2 rounded-xl bg-slate-800/70 hover:bg-cyan-500/20 border border-slate-700/70 text-cyan-400 transition" title="เปิด/ปิดเมนูซ้าย">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/25 border border-emerald-400/40 flex items-center justify-center">
+          <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm md:text-base font-bold tracking-wide text-white leading-none">
+              PALM-TWIN 3D <span class="text-cyan-400 font-normal">// แปลง 9R</span>
+            </h1>
+            <span class="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">CPI4</span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block mt-0.5">Smart Plantation Digital Twin • GitHub Pages + Sheets API</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI Pills -->
+    <div class="hidden xl:flex items-center gap-5">
+      <div class="flex items-center gap-2">
+        <div class="w-1.5 h-7 rounded-full bg-emerald-500"></div>
+        <div>
+          <div class="text-[10px] text-slate-400">จำนวนต้นปาล์ม</div>
+          <div class="text-sm font-bold font-mono text-emerald-400"><span id="kpi-total-trees">0</span> <span class="text-[11px] font-normal text-slate-400">ต้น</span></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="w-1.5 h-7 rounded-full bg-sky-400"></div>
+        <div>
+          <div class="text-[10px] text-slate-400">แหล่งน้ำคงเหลือ</div>
+          <div class="text-sm font-bold font-mono text-sky-300"><span id="kpi-water-total">0</span> <span class="text-[11px] font-normal text-slate-400">ลบ.ม.</span></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="w-1.5 h-7 rounded-full bg-amber-400"></div>
+        <div>
+          <div class="text-[10px] text-slate-400">สมดุลน้ำ / ความชื้น</div>
+          <div class="text-sm font-bold font-mono text-amber-300"><span id="kpi-water-status">ปกติ (66%)</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- API Sync Status & Right Toggle -->
+    <div class="flex items-center gap-2">
+      <div id="api-status-pill" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700 cursor-pointer hover:border-cyan-500/50 transition" title="คลิกเพื่อตั้งค่า Google Sheets API">
+        <span id="api-status-dot" class="w-2 h-2 rounded-full bg-amber-400 live-dot"></span>
+        <span id="api-status-text" class="text-xs font-medium text-slate-300">Demo Mode</span>
+      </div>
+      <button id="btn-toggle-right" class="p-2 rounded-xl bg-slate-800/70 hover:bg-cyan-500/20 border border-slate-700/70 text-cyan-400 transition" title="เปิด/ปิดแผงข้อมูลขวา">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== LEFT COLLAPSIBLE SIDEBAR (5 MODULES) ==================== -->
+  <aside id="left-sidebar" class="fixed top-20 left-3 bottom-20 w-80 md:w-[340px] z-20 glass-panel rounded-2xl flex flex-col overflow-hidden transition-transform duration-300">
+    <!-- 5 Module Tabs -->
+    <div class="grid grid-cols-5 gap-1 p-1.5 border-b border-slate-700/60 bg-slate-900/60">
+      <button data-tab="overview" class="tab-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-[10px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        ภาพรวม
+      </button>
+      <button data-tab="water" class="tab-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-[10px] font-medium text-slate-400 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        ระบบน้ำ
+      </button>
+      <button data-tab="soil" class="tab-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-[10px] font-medium text-slate-400 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+        ข้อมูลดิน
+      </button>
+      <button data-tab="fertilizer" class="tab-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-[10px] font-medium text-slate-400 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+        แผนปุ๋ย
+      </button>
+      <button data-tab="sync" class="tab-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-[10px] font-medium text-slate-400 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        ฐานข้อมูล
+      </button>
+    </div>
+
+    <!-- Tab Contents -->
+    <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+
+      <!-- ==================== TAB 1: OVERVIEW & KML/CSV ==================== -->
+      <div id="tab-overview" class="tab-content space-y-3">
+        <!-- Tree Summary Grid -->
+        <div class="grid grid-cols-4 gap-1.5 text-center">
+          <div class="glass-card rounded-xl p-2">
+            <div class="text-[10px] text-slate-400">ปกติ</div>
+            <div id="cnt-healthy" class="text-sm font-bold font-mono text-emerald-400">0</div>
+          </div>
+          <div class="glass-card rounded-xl p-2">
+            <div class="text-[10px] text-slate-400">พร้อมตัด</div>
+            <div id="cnt-harvest" class="text-sm font-bold font-mono text-amber-400">0</div>
+          </div>
+          <div class="glass-card rounded-xl p-2">
+            <div class="text-[10px] text-slate-400">ต้นซ่อม</div>
+            <div id="cnt-replant" class="text-sm font-bold font-mono text-cyan-400">0</div>
+          </div>
+          <div class="glass-card rounded-xl p-2">
+            <div class="text-[10px] text-slate-400">ป่วย/ตาย</div>
+            <div id="cnt-sick" class="text-sm font-bold font-mono text-red-400">0</div>
+          </div>
+        </div>
+
+        <!-- Color Mode -->
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <h3 class="text-xs font-semibold text-cyan-400">โหมดสีต้นปาล์ม 3D</h3>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button data-colormode="realistic" class="colormode-btn px-2 py-1.5 rounded-xl text-[11px] font-medium bg-emerald-500/25 text-emerald-300 border border-emerald-500/50 transition">สีธรรมชาติ</button>
+            <button data-colormode="status" class="colormode-btn px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700 transition">สีตามสถานะต้น</button>
+            <button data-colormode="water" class="colormode-btn px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700 transition">สีตามความชื้นน้ำ</button>
+            <button data-colormode="fertilizer" class="colormode-btn px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700 transition">สีตามแผนใส่ปุ๋ย</button>
+          </div>
+        </div>
+
+        <!-- Terrain Elevation -->
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <div class="flex justify-between text-xs">
+            <span class="text-slate-300">ความสูงเนินดิน (Terrain Relief)</span>
+            <span id="val-elevation" class="font-mono text-cyan-400">0.8x</span>
+          </div>
+          <input type="range" id="slider-elevation" min="0" max="2.0" step="0.1" value="0.8" class="w-full">
+        </div>
+
+        <!-- Tree Edit Mode -->
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <h3 class="text-xs font-semibold text-amber-400">เครื่องมือจัดการรายต้น</h3>
+          <div class="grid grid-cols-4 gap-1">
+            <button data-tool="inspect" class="tool-btn py-1.5 rounded-lg text-[11px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">ดูข้อมูล</button>
+            <button data-tool="add" class="tool-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700">เพิ่มต้น</button>
+            <button data-tool="paint" class="tool-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700">เปลี่ยนสี</button>
+            <button data-tool="delete" class="tool-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700">ลบต้น</button>
+          </div>
+          <select id="select-paint-status" class="hidden w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+            <option value="healthy">ปกติ (Healthy)</option>
+            <option value="harvest">พร้อมตัด (Ready)</option>
+            <option value="replant">ต้นซ่อม (Replant)</option>
+            <option value="sick">ป่วย / ขาดน้ำ</option>
+            <option value="dead">ต้นตาย / ว่าง</option>
+          </select>
+        </div>
+
+        <!-- KML / CSV Import & Export -->
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <h3 class="text-xs font-semibold text-slate-200">นำเข้า / ส่งออก (Google Earth & CSV)</h3>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="py-2 px-2 rounded-xl border border-dashed border-cyan-500/50 bg-cyan-500/10 hover:bg-cyan-500/20 text-center cursor-pointer text-[11px] text-cyan-300 transition">
+              นำเข้า .KML/.GeoJSON
+              <input type="file" id="input-kml" accept=".kml,.geojson,.json" class="hidden">
+            </label>
+            <label class="py-2 px-2 rounded-xl border border-dashed border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-center cursor-pointer text-[11px] text-emerald-300 transition">
+              นำเข้าพิกัด .CSV
+              <input type="file" id="input-csv" accept=".csv" class="hidden">
+            </label>
+          </div>
+          <button id="btn-export-csv" class="w-full py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs text-slate-200 transition">
+            ส่งออกไฟล์ CSV สำมะโนต้นแปลง 9R
+          </button>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 2: 3D IRRIGATION & WATER ==================== -->
+      <div id="tab-water" class="tab-content hidden space-y-3">
+        <!-- 3D Pipe Drawing Tool -->
+        <div class="glass-card rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-cyan-400">วางระบบท่อน้ำ 3 มิติ (Pipe Layout)</h3>
+            <button id="btn-toggle-flow" class="px-2 py-0.5 rounded-lg text-[10px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">จำลองน้ำไหล: เปิด</button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <select id="pipe-type-select" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+              <option value="main">ท่อเมน (Main Line)</option>
+              <option value="submain">ท่อย่อย (Sub-main)</option>
+            </select>
+            <select id="pipe-zone-select" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+              <option value="Zone A">Zone A (เหนือ-ตก)</option>
+              <option value="Zone B">Zone B (เหนือ-ออก)</option>
+              <option value="Zone C">Zone C (ใต้-ตก)</option>
+              <option value="Zone D">Zone D (ใต้-ออก)</option>
+            </select>
+          </div>
+          <button id="btn-start-pipe" class="w-full py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 font-semibold text-xs transition">
+            + เปิดโหมดวาดแนวท่อบน 3D
+          </button>
+
+          <!-- Zone Valve Switches -->
+          <div class="pt-1 space-y-1">
+            <div class="text-[10px] text-slate-400">ควบคุมวาล์วรายโซน (เปิด/ปิดน้ำไหล):</div>
+            <div id="valve-list" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Water Sources -->
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-sky-400">แหล่งน้ำในแปลง (Water Sources)</h3>
+            <button id="btn-add-source-toggle" class="text-[11px] text-cyan-300 hover:underline">+ เพิ่มแหล่งน้ำ</button>
+          </div>
+          <div id="water-sources-list" class="space-y-2"></div>
+
+          <!-- Add Water Source Mini Form -->
+          <div id="add-source-form" class="hidden pt-2 border-t border-slate-700/60 space-y-1.5">
+            <input id="ws-name" type="text" placeholder="ชื่อแหล่งน้ำ (เช่น บ่อพักน้ำ 2)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="ws-cap" type="number" placeholder="ความจุ (ลบ.ม.)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+              <input id="ws-cur" type="number" placeholder="คงเหลือ (ลบ.ม.)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+            </div>
+            <button id="btn-save-source" class="w-full py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold text-xs">บันทึกแหล่งน้ำ</button>
+          </div>
+        </div>
+
+        <!-- Daily Irrigation Log Form -->
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <h3 class="text-xs font-semibold text-emerald-400">บันทึกการให้น้ำรายวัน</h3>
+          <div class="grid grid-cols-2 gap-1.5">
+            <input id="log-date" type="date" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            <select id="log-zone" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+              <option value="Zone A">Zone A</option>
+              <option value="Zone B">Zone B</option>
+              <option value="Zone C">Zone C</option>
+              <option value="Zone D">Zone D</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <input id="log-hours" type="number" step="0.5" placeholder="ชม.สูบ" value="3" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            <input id="log-vol" type="number" placeholder="ลบ.ม." value="180" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            <input id="log-rain" type="number" placeholder="ฝน(มม.)" value="0" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+          </div>
+          <input id="log-note" type="text" placeholder="หมายเหตุ (เช่น รดน้ำปกติ ปั๊มแรงดันดี)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+          <button id="btn-save-irr-log" class="w-full py-1.5 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-500/50 text-emerald-300 font-medium text-xs transition">
+            บันทึกการให้น้ำ
+          </button>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 3: SOIL MAP & ANALYSIS ==================== -->
+      <div id="tab-soil" class="tab-content hidden space-y-3">
+        <div class="glass-card rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-amber-400">เลเยอร์ประเภทดินบน 3D</h3>
+            <label class="inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="toggle-soil-layer" class="w-4 h-4 accent-amber-400 rounded">
+              <span class="ml-1.5 text-xs text-slate-200">เปิดแสดงผล</span>
+            </label>
+          </div>
+          <p class="text-[11px] text-slate-400">แสดงขอบเขตชนิดดินแนบไปกับพื้นผิว 3D เพื่อวางแผนความถี่ในการให้น้ำและปรับปรุงดิน</p>
+        </div>
+
+        <div id="soil-zones-list" class="space-y-2.5"></div>
+      </div>
+
+      <!-- ==================== TAB 4: FERTILIZATION PLAN ==================== -->
+      <div id="tab-fertilizer" class="tab-content hidden space-y-3">
+        <div class="glass-card rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-emerald-400">แผนการใส่ปุ๋ยแปลง 9R</h3>
+            <button id="btn-add-fert-toggle" class="text-[11px] text-cyan-300 hover:underline">+ เพิ่มรอบปุ๋ย</button>
+          </div>
+
+          <div id="add-fert-form" class="hidden pt-2 border-t border-slate-700/60 space-y-1.5">
+            <input id="f-round" type="text" placeholder="ชื่อรอบ (เช่น รอบที่ 3/2569)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="f-zone" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                <option value="Zone A">Zone A</option>
+                <option value="Zone B">Zone B</option>
+                <option value="Zone C">Zone C</option>
+                <option value="Zone D">Zone D</option>
+              </select>
+              <input id="f-formula" type="text" placeholder="สูตร (เช่น 15-15-15)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="f-rate" type="number" step="0.5" placeholder="กก./ต้น (เช่น 3.0)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+              <input id="f-date" type="date" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            </div>
+            <button id="btn-save-fert" class="w-full py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-xs">เพิ่มแผนใส่ปุ๋ย</button>
+          </div>
+        </div>
+
+        <div id="fert-plans-list" class="space-y-2.5"></div>
+      </div>
+
+      <!-- ==================== TAB 5: GOOGLE SHEETS API SYNC ==================== -->
+      <div id="tab-sync" class="tab-content hidden space-y-3">
+        <div class="glass-card rounded-xl p-3.5 space-y-3">
+          <h3 class="text-xs font-semibold text-cyan-400">เชื่อมต่อฐานข้อมูล Google Sheets</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            วาง URL ของ Google Apps Script Web App (<code class="text-cyan-300">.../exec</code>) ที่ได้จากการ Deploy เพื่อซิงค์ข้อมูลทั้ง 6 ตารางแบบเรียลไทม์
+          </p>
+          <input id="input-api-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-cyan-200 font-mono focus:outline-none focus:border-cyan-400">
+          <button id="btn-save-api-url" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-white transition">
+            บันทึกลิงก์ API ในเบราว์เซอร์
+          </button>
+
+          <div class="pt-2 border-t border-slate-700/60 space-y-2">
+            <button id="btn-sync-get" class="w-full py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-semibold text-xs transition">
+              ดึงข้อมูลจาก Google Sheets (GET)
+            </button>
+            <button id="btn-sync-post" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-semibold text-xs transition">
+              บันทึกข้อมูลทั้งหมดขึ้น Google Sheets (POST)
+            </button>
+          </div>
+          <div id="sync-last-time" class="text-[10px] text-slate-400 text-center">ยังไม่ได้ซิงค์ข้อมูล</div>
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- ==================== RIGHT TELEMETRY & INSPECTOR PANEL ==================== -->
+  <aside id="right-panel" class="fixed top-20 right-3 bottom-20 w-72 md:w-80 z-20 glass-panel rounded-2xl flex flex-col overflow-hidden transition-transform duration-300">
+    <div class="px-4 py-3 border-b border-slate-700/60 bg-slate-900/60 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-cyan-400 live-dot"></span>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-white">Live Telemetry & Inspector</h2>
+      </div>
+      <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">9R</span>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <!-- Tree Inspector -->
+      <div class="glass-card rounded-xl p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold text-cyan-400">ตรวจสอบรายต้น (Tree Inspector)</h3>
+          <span id="insp-id-badge" class="text-[10px] font-mono text-slate-400">ยังไม่เลือก</span>
+        </div>
+        <div id="inspector-empty" class="py-2 text-center text-[11px] text-slate-400">
+          คลิกที่ต้นปาล์มบนแผนที่ 3D เพื่อดูรายละเอียด
+        </div>
+        <div id="inspector-details" class="hidden space-y-2 text-xs">
+          <div class="grid grid-cols-2 gap-1.5">
+            <div class="bg-slate-900/70 rounded-lg p-2 border border-slate-800">
+              <div class="text-[10px] text-slate-400">แถว / ต้นที่</div>
+              <div id="insp-row-tree" class="font-mono font-semibold text-emerald-400">-</div>
+            </div>
+            <div class="bg-slate-900/70 rounded-lg p-2 border border-slate-800">
+              <div class="text-[10px] text-slate-400">โซนปลูก</div>
+              <div id="insp-zone" class="font-semibold text-white">-</div>
+            </div>
+          </div>
+          <div class="bg-slate-900/70 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-400">พิกัด GPS (Lat, Lon)</div>
+            <div id="insp-latlon" class="font-mono text-[11px] text-cyan-300">-</div>
+          </div>
+          <div class="flex gap-1.5">
+            <select id="insp-status-select" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-white">
+              <option value="healthy">ปกติ (Healthy)</option>
+              <option value="harvest">พร้อมตัด (Ready)</option>
+              <option value="replant">ต้นซ่อม (Replant)</option>
+              <option value="sick">ป่วย / ขาดน้ำ</option>
+              <option value="dead">ต้นตาย / ว่าง</option>
+            </select>
+            <button id="btn-zoom-selected" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-medium">ซูมดูต้นนี้</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Water Deficit Gauge -->
+      <div class="glass-card rounded-xl p-3 flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-xs font-semibold text-sky-300">สมดุลน้ำ (Water Deficit)</h3>
+          <p id="right-water-days" class="text-[11px] text-slate-400 mt-0.5">น้ำสำรองใช้ได้อีก ~18 วัน</p>
+          <div id="right-water-today" class="text-[11px] font-mono text-emerald-400 mt-1">วันนี้จ่ายแล้ว: 180 ลบ.ม.</div>
+        </div>
+        <div class="relative w-14 h-14 flex-shrink-0">
+          <svg viewBox="0 0 36 36" class="w-full h-full -rotate-90">
+            <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#1e293b" stroke-width="3.5"/>
+            <path id="water-gauge-arc" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-dasharray="76, 100" stroke-linecap="round"/>
+          </svg>
+          <div id="water-gauge-pct" class="absolute inset-0 flex items-center justify-center text-xs font-bold font-mono text-white">76%</div>
+        </div>
+      </div>
+
+      <!-- Soil Summary -->
+      <div class="glass-card rounded-xl p-3 space-y-1.5">
+        <h3 class="text-xs font-semibold text-amber-400">สรุปข้อมูลดินแปลง 9R</h3>
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="bg-slate-900/60 rounded-lg p-1.5"><div class="text-[10px] text-slate-400">pH เฉลี่ย</div><div class="text-xs font-bold font-mono text-emerald-400">5.6</div></div>
+          <div class="bg-slate-900/60 rounded-lg p-1.5"><div class="text-[10px] text-slate-400">OM%</div><div class="text-xs font-bold font-mono text-amber-300">2.4%</div></div>
+          <div class="bg-slate-900/60 rounded-lg p-1.5"><div class="text-[10px] text-slate-400">โซนดิน</div><div class="text-xs font-bold font-mono text-cyan-300">3 ชนิด</div></div>
+        </div>
+      </div>
+
+      <!-- Recent Irrigation Logs -->
+      <div class="glass-card rounded-xl p-3 space-y-2">
+        <h3 class="text-xs font-semibold text-slate-200">ประวัติการให้น้ำล่าสุด</h3>
+        <div id="recent-irr-logs" class="space-y-1.5 text-[11px]"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== BOTTOM FLOATING TOOLBAR ==================== -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 md:gap-2 max-w-[96vw]">
+    <button id="cam-iso" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 transition">ภาพรวม 9R</button>
+    <button id="cam-inspect" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 transition">ซูมดูต้นปาล์ม</button>
+    <button id="cam-water" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-sky-500/20 text-sky-300 border border-sky-500/40 hover:bg-sky-500/30 transition">โซนระบบน้ำ</button>
+    <button id="cam-office" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:text-white transition">ออฟฟิศ CPI4</button>
+    <button id="cam-top" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:text-white transition">มุมมองบน</button>
+
+    <div class="h-5 w-px bg-slate-700 hidden md:block"></div>
+
+    <button id="btn-quick-soil" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800/80 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition">เลเยอร์ดิน</button>
+    <button id="btn-quick-flow" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 transition">น้ำไหลในท่อ</button>
+    <button id="btn-quick-sync" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 transition">ซิงค์ข้อมูล</button>
+  </footer>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col gap-2 items-center"></div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    (function() {
+      // ------------------------------------------------------------------
+      // 1. CONSTANTS & INITIAL DEMO DATA
+      // ------------------------------------------------------------------
+      const BASE_LAT = 10.6420, BASE_LON = 99.1850;
+      const METERS_PER_UNIT = 2.0;
+      const TERRAIN_SIZE = 320; // -160 to +160
+
+      const STATUS_META = {
+        healthy: { label: 'ปกติ (Healthy)',   hex: 0x34d399 },
+        harvest: { label: 'พร้อมตัด (Ready)',  hex: 0xfbbf24 },
+        replant: { label: 'ต้นซ่อม (Replant)', hex: 0x38bdf8 },
+        sick:    { label: 'ป่วย / ขาดน้ำ',      hex: 0xf87171 },
+        dead:    { label: 'ต้นตาย / ว่าง',      hex: 0x64748b }
+      };
+
+      const DEFAULT_PLOT_9R_POLY = [
+        { x: -125, z: 32 }, { x: -95, z: -2 }, { x: -72, z: -3 }, { x: -64, z: -28 },
+        { x: -70, z: -48 }, { x: -18, z: -42 }, { x: 18, z: -48 }, { x: 52, z: -85 },
+        { x: 65, z: -118 }, { x: 98, z: -118 }, { x: 112, z: -88 }, { x: 132, z: -72 },
+        { x: 130, z: -18 }, { x: 122, z: 30 }, { x: 124, z: 88 }, { x: 126, z: 118 },
+        { x: -24, z: 118 }, { x: -20, z: 36 }, { x: -125, z: 32 }
+      ];
+
+      const PLOT_9R_ROADS = [
+        { width: 4.6, type: 'road', pts: [ {x: -18, z: -42}, {x: -20, z: 36}, {x: -23, z: 118} ] },
+        { width: 5.0, type: 'road', pts: [ {x: -20, z: 36}, {x: 122, z: 38} ] },
+        { width: 4.0, type: 'road', pts: [
+          {x: -64, z: -32}, {x: -40, z: -34}, {x: -10, z: -36},
+          {x: 20, z: -42}, {x: 52, z: -74}, {x: 78, z: -88}, {x: 108, z: -84}, {x: 128, z: -72}
+        ]}
+      ];
+
+      const PLOT_9R_CANALS = [
+        { width: 3.6, pts: [ {x: -72, z: -4}, {x: -19, z: -2} ] },
+        { width: 4.2, pts: [ {x: -21, z: 76}, {x: 10, z: 75}, {x: 26, z: 37} ] },
+        { width: 3.4, pts: [ {x: 82, z: -55}, {x: 68, z: -10}, {x: 106, z: 10} ] }
+      ];
+
+      const PLOT_9R_PONDS = [
+        { x: 56, z: 78, rx: 14, rz: 10, name: 'บ่อพักน้ำ 1 (โซนใต้)' },
+        { x: 88, z: -64, rx: 11, rz: 8, name: 'สระเก็บน้ำโซนบน' }
+      ];
+
+      const CPI4_OFFICE_POLY = [
+        { x: 96, z: 20 }, { x: 122, z: 22 }, { x: 124, z: 86 },
+        { x: 108, z: 86 }, { x: 106, z: 62 }, { x: 94, z: 42 }, { x: 96, z: 20 }
+      ];
+
+      const state = {
+        apiUrl: localStorage.getItem('palm_twin_9r_api_url') || '',
+        plotPolygon: DEFAULT_PLOT_9R_POLY.map(p => ({...p})),
+        isCustomKML: false,
+        trees: [],
+        selectedTreeIndex: -1,
+        colorMode: 'realistic',
+        activeTool: 'inspect',
+        paintStatus: 'harvest',
+        elevationScale: 0.8,
+        showSoilLayer: false,
+        flowActive: true,
+        isDrawingPipe: false,
+        draftPipePoints: [],
+
+        waterSources: [
+          { source_id: 'WS-01', name: 'บ่อพักน้ำ 1 (โซนใต้)', type: 'บ่อพักน้ำ', x: 56, z: 78, capacity_m3: 4500, current_m3: 3420, status: 'ปกติ' },
+          { source_id: 'WS-02', name: 'คลองระบายน้ำ 9R', type: 'คลองธรรมชาติ', x: 10, z: 75, capacity_m3: 3000, current_m3: 2150, status: 'ปกติ' },
+          { source_id: 'WS-03', name: 'สระเก็บน้ำโซนบน', type: 'สระเก็บน้ำ', x: 88, z: -64, capacity_m3: 2800, current_m3: 1840, status: 'ปกติ' }
+        ],
+        pipes: [
+          { pipe_id: 'P-01', name: 'ท่อเมนหลัก Zone C-D', pipe_type: 'main', zone: 'Zone C', flow_rate_m3h: 45, is_active: true, points: [{x:56,z:78},{x:42,z:74},{x:22,z:68},{x:2,z:68},{x:-16,z:68}] },
+          { pipe_id: 'P-02', name: 'ท่อย่อย Zone D', pipe_type: 'submain', zone: 'Zone D', flow_rate_m3h: 28, is_active: true, points: [{x:56,z:78},{x:72,z:84},{x:94,z:84},{x:94,z:102}] },
+          { pipe_id: 'P-03', name: 'ท่อเมนหลัก Zone B', pipe_type: 'main', zone: 'Zone B', flow_rate_m3h: 40, is_active: true, points: [{x:88,z:-64},{x:65,z:-42},{x:35,z:-24},{x:12,z:-12}] },
+          { pipe_id: 'P-04', name: 'ท่อย่อย Zone A', pipe_type: 'submain', zone: 'Zone A', flow_rate_m3h: 24, is_active: false, points: [{x:12,z:-12},{x:-22,z:-10},{x:-54,z:8},{x:-85,z:16}] }
+        ],
+        irrigationLogs: [
+          { log_id: 'L-01', date: new Date().toISOString().slice(0,10), zone: 'Zone C', source_id: 'WS-01', hours: 4, volume_m3: 180, rainfall_mm: 0, note: 'รดน้ำรอบเช้า แรงดันปกติ' },
+          { log_id: 'L-02', date: new Date(Date.now()-86400000).toISOString().slice(0,10), zone: 'Zone B', source_id: 'WS-03', hours: 3.5, volume_m3: 140, rainfall_mm: 4.5, note: 'รดเสริมโซนเนินสูง' }
+        ],
+        soilZones: [
+          { soil_id: 'S-01', zone_name: 'Zone A & B (ตอนบน)', soil_type: 'ดินร่วนปนทราย (Sandy Loam)', color_hex: '#f59e0b', ph: 5.4, ec: 0.42, om_percent: 1.9, whc_level: 'ปานกลาง (ควรให้น้ำถี่)', note: 'ระบายน้ำเร็ว แนะนำใส่ปุ๋ยแบ่ง 3 รอบ' },
+          { soil_id: 'S-02', zone_name: 'Zone C (ตอนกลาง-ใต้)', soil_type: 'ดินร่วนเหนียว (Clay Loam)', color_hex: '#10b981', ph: 5.8, ec: 0.55, om_percent: 2.8, whc_level: 'ดีมาก (อุ้มน้ำได้ดี)', note: 'เหมาะกับปาล์มน้ำมัน ผลผลิตสูง' },
+          { soil_id: 'S-03', zone_name: 'Zone D (แนวคลอง/ลุ่ม)', soil_type: 'ดินลุ่มน้ำขัง (Alluvial Clay)', color_hex: '#3b82f6', ph: 5.1, ec: 0.68, om_percent: 3.2, whc_level: 'สูงมาก (ระวังน้ำขัง)', note: 'ควรใส่โดโลไมต์ปรับค่า pH' }
+        ],
+        fertilizerPlans: [
+          { plan_id: 'F-01', round_name: 'รอบที่ 1/2569', zone: 'Zone B', formula: '15-15-15', rate_kg_tree: 3.0, target_date: '2026-03-15', status: 'เสร็จสิ้น' },
+          { plan_id: 'F-02', round_name: 'รอบที่ 1/2569', zone: 'Zone C', formula: '0-0-60 + โบรอน', rate_kg_tree: 2.5, target_date: '2026-03-22', status: 'กำลังใส่' },
+          { plan_id: 'F-03', round_name: 'รอบปรับสภาพดิน', zone: 'Zone D', formula: 'โดโลไมต์', rate_kg_tree: 4.0, target_date: '2026-04-05', status: 'รอดำเนินการ' },
+          { plan_id: 'F-04', round_name: 'รอบที่ 1/2569', zone: 'Zone A', formula: '15-15-15', rate_kg_tree: 3.0, target_date: '2026-04-12', status: 'รอดำเนินการ' }
+        ]
+      };
+
+      // ------------------------------------------------------------------
+      // 2. THREE.JS SCENE, CAMERA & SMOOTH DAMPING CONTROLS
+      // ------------------------------------------------------------------
+      const canvas = document.getElementById('three-canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x060b16);
+      scene.fog = new THREE.FogExp2(0x060b16, 0.0013);
+
+      const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 2200);
+      camera.position.set(175, 155, 215);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI / 2.05;
+      controls.minDistance = 5;
+      controls.maxDistance = 650;
+      controls.target.set(12, 0, 12);
+
+      let camAnim = null;
+      function flyCameraTo(pos, target, duration = 900) {
+        camAnim = {
+          startPos: camera.position.clone(), endPos: pos.clone(),
+          startTarget: controls.target.clone(), endTarget: target.clone(),
+          startTime: performance.now(), duration
+        };
+      }
+
+      // Lighting
+      scene.add(new THREE.AmbientLight(0xe0f2fe, 0.52));
+      scene.add(new THREE.HemisphereLight(0x7dd3fc, 0x1e293b, 0.45));
+      const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+      dirLight.position.set(140, 220, 120);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.set(2048, 2048);
+      dirLight.shadow.camera.near = 20; dirLight.shadow.camera.far = 650;
+      const sd = 180;
+      dirLight.shadow.camera.left = -sd; dirLight.shadow.camera.right = sd;
+      dirLight.shadow.camera.top = sd; dirLight.shadow.camera.bottom = -sd;
+      dirLight.shadow.bias = -0.0005;
+      scene.add(dirLight);
+
+      // Scene Groups
+      const terrainGroup = new THREE.Group();
+      const waterGroup = new THREE.Group();
+      const officeGroup = new THREE.Group();
+      const pipesGroup = new THREE.Group();
+      const flowGroup = new THREE.Group();
+      const draftPipeGroup = new THREE.Group();
+      const treesGroup = new THREE.Group();
+      scene.add(terrainGroup, waterGroup, officeGroup, pipesGroup, flowGroup, draftPipeGroup, treesGroup);
+
+      // Subtle Futuristic Base Grid
+      const gridHelper = new THREE.GridHelper(520, 52, 0x06b6d4, 0x111c33);
+      gridHelper.position.y = -6.5;
+      gridHelper.material.opacity = 0.28;
+      gridHelper.material.transparent = true;
+      scene.add(gridHelper);
+
+      // Selection & Hover Rings
+      const hoverRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.7, 2.3, 28).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide })
+      );
+      hoverRing.visible = false;
+      scene.add(hoverRing);
+
+      const selectRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.0, 2.9, 32).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      selectRing.visible = false;
+      scene.add(selectRing);
+
+      // ------------------------------------------------------------------
+      // 3. MATH, GEOMETRY & TERRAIN CARVING HELPERS
+      // ------------------------------------------------------------------
+      function pointInPolygon(x, z, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i].x, zi = poly[i].z, xj = poly[j].x, zj = poly[j].z;
+          if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi)) inside = !inside;
+        }
+        return inside;
+      }
+
+      function distToSegment(px, pz, ax, az, bx, bz) {
+        const dx = bx - ax, dz = bz - az;
+        const lenSq = dx * dx + dz * dz;
+        let t = lenSq === 0 ? 0 : ((px - ax) * dx + (pz - az) * dz) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+      }
+
+      function getZoneForPoint(x, z) {
+        if (z < 36) return x < 10 ? 'Zone A' : 'Zone B';
+        return x < 45 ? 'Zone C' : 'Zone D';
+      }
+
+      function localToLatLon(x, z) {
+        const lat = BASE_LAT - (z * METERS_PER_UNIT) / 111320;
+        const lon = BASE_LON + (x * METERS_PER_UNIT) / (111320 * Math.cos(BASE_LAT * Math.PI / 180));
+        return { lat, lon };
+      }
+
+      function latLonToLocal(lat, lon, refLat, refLon) {
+        const mN = (lat - refLat) * 111320;
+        const mE = (lon - refLon) * 111320 * Math.cos(refLat * Math.PI / 180);
+        return { x: mE / METERS_PER_UNIT, z: -mN / METERS_PER_UNIT };
+      }
+
+      function getTerrainHeight(x, z) {
+        // Base gentle rolling elevation
+        const h1 = Math.sin(x * 0.017 + 0.5) * Math.cos(z * 0.015) * 3.0;
+        const h2 = Math.exp(-((x - 75) ** 2 + (z + 82) ** 2) / 3600) * 10.5;
+        let h = Math.max(0.4, (h1 + h2 + 2.4) * state.elevationScale + 0.5);
+
+        // Carve depressions for drainage canals & ponds
+        if (!state.isCustomKML) {
+          for (const c of PLOT_9R_CANALS) {
+            for (let i = 0; i < c.pts.length - 1; i++) {
+              const d = distToSegment(x, z, c.pts[i].x, c.pts[i].z, c.pts[i+1].x, c.pts[i+1].z);
+              if (d < c.width * 1.15) {
+                const factor = Math.cos((d / (c.width * 1.15)) * Math.PI * 0.5);
+                h -= factor * 2.4;
+              }
+            }
+          }
+          for (const p of PLOT_9R_PONDS) {
+            const nd = Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz);
+            if (nd < 1.25) {
+              const factor = Math.cos((nd / 1.25) * Math.PI * 0.5);
+              h -= factor * 3.2;
+            }
+          }
+        }
+
+        // Smoothly drop outside Plot 9R polygon for clean diorama look
+        if (!pointInPolygon(x, z, state.plotPolygon)) {
+          h = -5.8;
+        }
+        return h;
+      }
+
+      function isNearRoadOrWater(x, z) {
+        if (state.isCustomKML) return false;
+        for (const r of PLOT_9R_ROADS) {
+          for (let i = 0; i < r.pts.length - 1; i++) {
+            if (distToSegment(x, z, r.pts[i].x, r.pts[i].z, r.pts[i+1].x, r.pts[i+1].z) < r.width * 0.6 + 1.5) return true;
+          }
+        }
+        for (const c of PLOT_9R_CANALS) {
+          for (let i = 0; i < c.pts.length - 1; i++) {
+            if (distToSegment(x, z, c.pts[i].x, c.pts[i].z, c.pts[i+1].x, c.pts[i+1].z) < c.width * 0.7 + 1.4) return true;
+          }
+        }
+        for (const p of PLOT_9R_PONDS) {
+          if (Math.hypot((x - p.x) / (p.rx + 2), (z - p.z) / (p.rz + 2)) < 1.0) return true;
+        }
+        return false;
+      }
+
+      // ------------------------------------------------------------------
+      // 4. HIGH-RES 2048x2048 DRAPED TERRAIN TEXTURE (NO BOXY ROADS!)
+      // ------------------------------------------------------------------
+      const terrainCanvas = document.createElement('canvas');
+      terrainCanvas.width = 2048;
+      terrainCanvas.height = 2048;
+      const terrainTexture = new THREE.CanvasTexture(terrainCanvas);
+      terrainTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+      function worldToUV(x, z) {
+        return {
+          u: ((x + TERRAIN_SIZE * 0.5) / TERRAIN_SIZE) * 2048,
+          v: ((z + TERRAIN_SIZE * 0.5) / TERRAIN_SIZE) * 2048
+        };
+      }
+
+      function redrawTerrainTexture() {
+        const ctx = terrainCanvas.getContext('2d');
+        ctx.clearRect(0, 0, 2048, 2048);
+
+        // Dark outer base
+        ctx.fillStyle = '#09111f';
+        ctx.fillRect(0, 0, 2048, 2048);
+
+        // Clip inside Plot 9R Polygon
+        ctx.save();
+        ctx.beginPath();
+        state.plotPolygon.forEach((p, idx) => {
+          const uv = worldToUV(p.x, p.z);
+          if (idx === 0) ctx.moveTo(uv.u, uv.v);
+          else ctx.lineTo(uv.u, uv.v);
+        });
+        ctx.closePath();
+        ctx.clip();
+
+        // Rich tropical plantation ground base
+        const bgGrad = ctx.createLinearGradient(0, 0, 2048, 2048);
+        bgGrad.addColorStop(0, '#1c3322');
+        bgGrad.addColorStop(0.5, '#213a27');
+        bgGrad.addColorStop(1, '#182b1e');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, 2048, 2048);
+
+        // Subtle organic soil/grass mottling
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(46, 85, 52, 0.14)' : 'rgba(20, 38, 24, 0.16)';
+          ctx.beginPath();
+          ctx.arc(Math.random() * 2048, Math.random() * 2048, 12 + Math.random() * 45, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Optional Soil Type Zone Overlay
+        if (state.showSoilLayer) {
+          // Zone A & B (North: Sandy Loam - Amber)
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.34)';
+          const ySplit = worldToUV(0, 36).v;
+          ctx.fillRect(0, 0, 2048, ySplit);
+
+          // Zone C (South-West: Clay Loam - Emerald)
+          const xSplit = worldToUV(45, 0).u;
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.34)';
+          ctx.fillRect(0, ySplit, xSplit, 2048 - ySplit);
+
+          // Zone D (South-East: Alluvial Clay - Blue)
+          ctx.fillStyle = 'rgba(59, 130, 246, 0.36)';
+          ctx.fillRect(xSplit, ySplit, 2048 - xSplit, 2048 - ySplit);
+        }
+
+        if (!state.isCustomKML) {
+          // Smooth Draped Roads with Grass Shoulders
+          const pxPerUnit = 2048 / TERRAIN_SIZE;
+          PLOT_9R_ROADS.forEach(r => {
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // Outer soft grass/dirt shoulder
+            ctx.beginPath();
+            r.pts.forEach((p, i) => {
+              const uv = worldToUV(p.x, p.z);
+              if (i === 0) ctx.moveTo(uv.u, uv.v); else ctx.lineTo(uv.u, uv.v);
+            });
+            ctx.strokeStyle = 'rgba(110, 96, 72, 0.55)';
+            ctx.lineWidth = (r.width + 2.4) * pxPerUnit;
+            ctx.stroke();
+
+            // Main compacted laterite/dirt road surface
+            ctx.strokeStyle = '#9c886c';
+            ctx.lineWidth = r.width * pxPerUnit;
+            ctx.stroke();
+
+            // Subtle tire track center highlight
+            ctx.strokeStyle = 'rgba(214, 198, 170, 0.35)';
+            ctx.lineWidth = (r.width * 0.45) * pxPerUnit;
+            ctx.stroke();
+          });
+
+          // Carved Canal Banks
+          PLOT_9R_CANALS.forEach(c => {
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            ctx.beginPath();
+            c.pts.forEach((p, i) => {
+              const uv = worldToUV(p.x, p.z);
+              if (i === 0) ctx.moveTo(uv.u, uv.v); else ctx.lineTo(uv.u, uv.v);
+            });
+            ctx.strokeStyle = '#153a4d';
+            ctx.lineWidth = (c.width + 1.6) * pxPerUnit;
+            ctx.stroke();
+          });
+
+          // Pond Beds
+          PLOT_9R_PONDS.forEach(p => {
+            const uv = worldToUV(p.x, p.z);
+            ctx.fillStyle = '#0c354a';
+            ctx.beginPath();
+            ctx.ellipse(uv.u, uv.v, p.rx * pxPerUnit, p.rz * pxPerUnit, 0, 0, Math.PI * 2);
+            ctx.fill();
+          });
+
+          // CPI4 Office Yard
+          ctx.beginPath();
+          CPI4_OFFICE_POLY.forEach((p, i) => {
+            const uv = worldToUV(p.x, p.z);
+            if (i === 0) ctx.moveTo(uv.u, uv.v); else ctx.lineTo(uv.u, uv.v);
+          });
+          ctx.closePath();
+          ctx.fillStyle = '#475442';
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
+
+        ctx.restore();
+
+        // Crisp Yellow Plot 9R Boundary Line
+        ctx.beginPath();
+        state.plotPolygon.forEach((p, idx) => {
+          const uv = worldToUV(p.x, p.z);
+          if (idx === 0) ctx.moveTo(uv.u, uv.v); else ctx.lineTo(uv.u, uv.v);
+        });
+        ctx.closePath();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 6;
+        ctx.stroke();
+
+        terrainTexture.needsUpdate = true;
+      }
+
+      // Build Subdivided Terrain Mesh & Animated Water
+      let terrainMesh = null;
+      let waterPlanes = [];
+
+      function buildTerrainAndWater() {
+        while (terrainGroup.children.length) terrainGroup.remove(terrainGroup.children[0]);
+        while (waterGroup.children.length) waterGroup.remove(waterGroup.children[0]);
+        waterPlanes = [];
+
+        const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, 160, 160);
+        geo.rotateX(-Math.PI / 2);
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          pos.setY(i, getTerrainHeight(pos.getX(i), pos.getZ(i)));
+        }
+        geo.computeVertexNormals();
+
+        const mat = new THREE.MeshStandardMaterial({
+          map: terrainTexture,
+          roughness: 0.9,
+          metalness: 0.04
+        });
+        terrainMesh = new THREE.Mesh(geo, mat);
+        terrainMesh.receiveShadow = true;
+        terrainGroup.add(terrainMesh);
+
+        // Translucent Animated Water inside Carved Ponds & Canals
+        if (!state.isCustomKML) {
+          const waterMat = new THREE.MeshStandardMaterial({
+            color: 0x0ea5e9,
+            emissive: 0x0369a1,
+            emissiveIntensity: 0.25,
+            roughness: 0.12,
+            metalness: 0.55,
+            transparent: true,
+            opacity: 0.78
+          });
+
+          PLOT_9R_PONDS.forEach(p => {
+            const wGeo = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
+            wGeo.scale(p.rx * 0.96, 1, p.rz * 0.96);
+            const mesh = new THREE.Mesh(wGeo, waterMat);
+            const baseH = getTerrainHeight(p.x + p.rx * 1.3, p.z) - 0.65;
+            mesh.position.set(p.x, baseH, p.z);
+            mesh.userData = { baseY: baseH, phase: Math.random() * 6 };
+            waterGroup.add(mesh);
+            waterPlanes.push(mesh);
+          });
+
+          PLOT_9R_CANALS.forEach(c => {
+            for (let i = 0; i < c.pts.length - 1; i++) {
+              const a = c.pts[i], b = c.pts[i+1];
+              const dx = b.x - a.x, dz = b.z - a.z;
+              const len = Math.hypot(dx, dz);
+              const mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
+              const baseH = getTerrainHeight(mx, mz) + 0.85;
+              const wMesh = new THREE.Mesh(new THREE.PlaneGeometry(c.width * 0.85, len + 1).rotateX(-Math.PI / 2), waterMat);
+              wMesh.position.set(mx, baseH, mz);
+              wMesh.rotation.y = Math.atan2(dx, dz);
+              wMesh.userData = { baseY: baseH, phase: i * 1.4 };
+              waterGroup.add(wMesh);
+              waterPlanes.push(wMesh);
+            }
+          });
+        }
+      }
+
+      // Build Sleek Low-Poly CPI4 Office Buildings
+      function buildCPI4Office() {
+        while (officeGroup.children.length) officeGroup.remove(officeGroup.children[0]);
+        if (state.isCustomKML) return;
+
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+        const roofMat1 = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.3 });
+        const roofMat2 = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 });
+
+        [
+          { x: 109, z: 32, w: 12, h: 4.4, d: 6.5, roof: roofMat1 },
+          { x: 111, z: 44, w: 10, h: 3.6, d: 5.5, roof: roofMat2 },
+          { x: 114, z: 70, w: 9,  h: 4.8, d: 14,  roof: roofMat1 }
+        ].forEach(b => {
+          const y = getTerrainHeight(b.x, b.z);
+          const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
+          body.position.set(b.x, y + b.h * 0.5, b.z);
+          body.castShadow = true; body.receiveShadow = true;
+          officeGroup.add(body);
+
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.8, 0.65, b.d + 0.8), b.roof);
+          roof.position.set(b.x, y + b.h + 0.32, b.z);
+          roof.castShadow = true;
+          officeGroup.add(roof);
+        });
+      }
+
+      // ------------------------------------------------------------------
+      // 5. REALISTIC 3-LAYER OIL PALM INSTANCED MESH
+      // ------------------------------------------------------------------
+      function mergeBufferGeometries(geos) {
+        const list = geos.map(g => g.index ? g.toNonIndexed() : g);
+        let total = 0;
+        list.forEach(g => total += g.attributes.position.count);
+        const pos = new Float32Array(total * 3), norm = new Float32Array(total * 3), uv = new Float32Array(total * 2);
+        let off = 0;
+        list.forEach(g => {
+          const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+          for (let i = 0; i < p.count; i++) {
+            const i3 = (off + i) * 3, i2 = (off + i) * 2;
+            pos[i3] = p.getX(i); pos[i3+1] = p.getY(i); pos[i3+2] = p.getZ(i);
+            if (n) { norm[i3] = n.getX(i); norm[i3+1] = n.getY(i); norm[i3+2] = n.getZ(i); }
+            if (u) { uv[i2] = u.getX(i); uv[i2+1] = u.getY(i); }
+          }
+          off += p.count;
+        });
+        const m = new THREE.BufferGeometry();
+        m.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        m.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+        m.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        return m;
+      }
+
+      function createTrunkTextures() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#24170e'; ctx.fillRect(0, 0, 256, 512);
+        const rows = 24, cols = 7, rH = 512 / rows, cW = 256 / cols;
+        for (let r = -1; r <= rows; r++) {
+          const ox = r % 2 === 0 ? 0 : cW * 0.5;
+          for (let col = -1; col <= cols + 1; col++) {
+            const cx = col * cW + ox, cy = r * rH;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - rH * 0.5); ctx.lineTo(cx + cW * 0.48, cy);
+            ctx.lineTo(cx, cy + rH * 0.5); ctx.lineTo(cx - cW * 0.48, cy);
+            ctx.closePath();
+            const s = 0.85 + Math.random() * 0.3;
+            ctx.fillStyle = `rgb(${Math.floor(110*s)},${Math.floor(82*s)},${Math.floor(54*s)})`;
+            ctx.fill();
+            ctx.strokeStyle = '#1c120a'; ctx.lineWidth = 2; ctx.stroke();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(1, 2);
+        return tex;
+      }
+
+      function createFrondTexture() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, 256, 512);
+        const cx = 128;
+        ctx.fillStyle = '#4e752c';
+        ctx.fillRect(cx - 2, 16, 4, 496);
+        for (let i = 0; i < 42; i++) {
+          const t = i / 41;
+          const y = 490 - t * 465;
+          const len = (24 + Math.sin(Math.pow(t, 0.72) * Math.PI) * 106) * (0.92 + Math.random() * 0.14);
+          const ang = 0.65 + (1 - t) * 0.48;
+          for (const side of [-1, 1]) {
+            const tx = cx + side * Math.sin(ang) * len;
+            const ty = y - Math.cos(ang) * len + (1 - t) * 8;
+            ctx.beginPath();
+            ctx.moveTo(cx + side, y - 3);
+            ctx.quadraticCurveTo(cx + side * Math.sin(ang) * len * 0.55, y - Math.cos(ang) * len * 0.6 - 5, tx, ty);
+            ctx.quadraticCurveTo(cx + side * Math.sin(ang) * len * 0.55, y - Math.cos(ang) * len * 0.6 + 3, cx + side, y + 3);
+            ctx.closePath();
+            const g = 95 + Math.floor(Math.random() * 45 + t * 20);
+            ctx.fillStyle = `rgb(${28 + Math.floor(t*15)}, ${g}, 24)`;
+            ctx.fill();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        return tex;
+      }
+
+      function createCollarGeo() {
+        const parts = [];
+        const core = new THREE.SphereGeometry(0.62, 8, 6);
+        core.scale(1, 1.3, 1); core.translate(0, 4.4, 0); parts.push(core);
+        [{ y: 4.05, c: 7, r: 0.54, tilt: 0.7 }, { y: 4.5, c: 8, r: 0.58, tilt: 0.52 }].forEach(ring => {
+          for (let i = 0; i < ring.c; i++) {
+            const a = (i / ring.c) * Math.PI * 2;
+            const stub = new THREE.ConeGeometry(0.24, 0.55, 4);
+            stub.rotateX(ring.tilt); stub.rotateY(a);
+            stub.translate(Math.sin(a) * ring.r, ring.y, Math.cos(a) * ring.r);
+            parts.push(stub);
+          }
+        });
+        const m = mergeBufferGeometries(parts);
+        m.computeVertexNormals();
+        return m;
+      }
+
+      function createFrondBlade(len, width, pitch, droop, yaw, startY) {
+        const segs = 6, pos = [], uv = [], idx = [];
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs, d = t * len;
+          const ay = Math.sin(pitch) * d - droop * t * t * len;
+          const az = Math.cos(pitch) * d;
+          const hw = width * 0.5 * (0.35 + 0.65 * Math.sin(Math.pow(t, 0.6) * Math.PI * 0.92 + 0.15));
+          pos.push(-hw, ay - hw * 0.24, az, 0, ay + hw * 0.08, az, hw, ay - hw * 0.24, az);
+          uv.push(0, t, 0.5, t, 1, t);
+        }
+        for (let i = 0; i < segs; i++) {
+          const a = i * 3, b = (i + 1) * 3;
+          idx.push(a, a+1, b, a+1, b+1, b, a+1, a+2, b+1, a+2, b+2, b+1);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setIndex(idx); g.rotateY(yaw); g.translate(0, startY, 0); g.computeVertexNormals();
+        return g;
+      }
+
+      function createCanopyGeo() {
+        const blades = [];
+        const tiers = [
+          { count: 5, len: 3.1, w: 1.5, p: 1.05, dr: 0.28, y: 5.0 },
+          { count: 6, len: 3.7, w: 1.65, p: 0.56, dr: 0.40, y: 4.9 },
+          { count: 7, len: 3.9, w: 1.72, p: 0.16, dr: 0.48, y: 4.8 }
+        ];
+        tiers.forEach((tr, ti) => {
+          for (let i = 0; i < tr.count; i++) {
+            const yaw = (i / tr.count) * Math.PI * 2 + ti * 0.5;
+            blades.push(createFrondBlade(tr.len, tr.w, tr.p, tr.dr, yaw, tr.y));
+          }
+        });
+        return mergeBufferGeometries(blades);
+      }
+
+      const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 4.15, 7, 1).translate(0, 2.075, 0);
+      const collarGeo = createCollarGeo();
+      const frondsGeo = createCanopyGeo();
+
+      const trunkMat = new THREE.MeshStandardMaterial({ map: createTrunkTextures(), roughness: 0.92 });
+      const collarMat = new THREE.MeshStandardMaterial({ color: 0x4c4429, roughness: 0.88 });
+      const frondsMat = new THREE.MeshStandardMaterial({ map: createFrondTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.68 });
+
+      let trunkInst = null, collarInst = null, frondsInst = null;
+
+      function generateTrees() {
+        const poly = state.plotPolygon;
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        poly.forEach(p => { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); });
+
+        const step = 9.0 / METERS_PER_UNIT;
+        const rowStep = step * 0.866;
+        const trees = [];
+        let rowNo = 1, id = 1;
+
+        for (let z = minZ; z <= maxZ; z += rowStep) {
+          let treeNo = 1;
+          const offX = (rowNo % 2 === 0) ? step * 0.5 : 0;
+          for (let x = minX; x <= maxX; x += step) {
+            const wx = x + offX;
+            if (!pointInPolygon(wx, z, poly)) continue;
+            if (!state.isCustomKML && pointInPolygon(wx, z, CPI4_OFFICE_POLY)) continue;
+            if (isNearRoadOrWater(wx, z)) continue;
+
+            const r = Math.random();
+            let status = 'healthy';
+            if (r > 0.975) status = 'dead';
+            else if (r > 0.935) status = 'sick';
+            else if (r > 0.89) status = 'replant';
+            else if (r > 0.72) status = 'harvest';
+
+            trees.push({
+              tree_id: `T-${id++}`, row_no: rowNo, tree_no: treeNo++,
+              zone: getZoneForPoint(wx, z), x: wx, z: z,
+              status, scale: status === 'replant' ? 0.52 : (0.86 + Math.random() * 0.25),
+              rotY: Math.random() * Math.PI * 2, tintVar: 0.92 + Math.random() * 0.16
+            });
+          }
+          if (treeNo > 1) rowNo++;
+        }
+        state.trees = trees;
+        rebuildTrees();
+        updateAllUI();
+      }
+
+      function getTreeColor(t, out) {
+        if (state.colorMode === 'realistic') {
+          if (t.status === 'dead') out.setHex(0x6b5b45);
+          else if (t.status === 'sick') out.setRGB(0.92, 0.88, 0.65);
+          else out.setRGB(0.96 * t.tintVar, 1.02 * t.tintVar, 0.94 * t.tintVar);
+        } else if (state.colorMode === 'status') {
+          out.setHex((STATUS_META[t.status] || STATUS_META.healthy).hex);
+        } else if (state.colorMode === 'water') {
+          const pipe = state.pipes.find(p => p.zone === t.zone && p.is_active);
+          out.setHex(pipe ? 0x38bdf8 : (t.zone === 'Zone A' ? 0xf87171 : 0xfbbf24));
+        } else if (state.colorMode === 'fertilizer') {
+          const plan = state.fertilizerPlans.find(f => f.zone === t.zone);
+          if (!plan || plan.status === 'รอดำเนินการ') out.setHex(0xa855f7);
+          else if (plan.status === 'กำลังใส่') out.setHex(0xfbbf24);
+          else out.setHex(0x34d399);
+        }
+      }
+
+      function rebuildTrees() {
+        while (treesGroup.children.length) treesGroup.remove(treesGroup.children[0]);
+        const n = state.trees.length;
+        if (n === 0) return;
+
+        trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
+        collarInst = new THREE.InstancedMesh(collarGeo, collarMat, n);
+        frondsInst = new THREE.InstancedMesh(frondsGeo, frondsMat, n);
+        trunkInst.castShadow = collarInst.castShadow = frondsInst.castShadow = true;
+
+        const dummy = new THREE.Object3D();
+        const col = new THREE.Color();
+
+        for (let i = 0; i < n; i++) {
+          const t = state.trees[i];
+          const y = getTerrainHeight(t.x, t.z);
+          t.y = y;
+          dummy.position.set(t.x, y, t.z);
+          dummy.rotation.set(0, t.rotY, 0);
+          if (t.status === 'dead') {
+            dummy.scale.set(0.6, 0.35, 0.6); dummy.updateMatrix(); trunkInst.setMatrixAt(i, dummy.matrix);
+            dummy.scale.set(0.001, 0.001, 0.001); dummy.updateMatrix();
+            collarInst.setMatrixAt(i, dummy.matrix); frondsInst.setMatrixAt(i, dummy.matrix);
+          } else {
+            const s = t.status === 'replant' ? 0.52 : t.scale;
+            dummy.scale.set(s, s, s); dummy.updateMatrix();
+            trunkInst.setMatrixAt(i, dummy.matrix);
+            collarInst.setMatrixAt(i, dummy.matrix);
+            frondsInst.setMatrixAt(i, dummy.matrix);
+          }
+          getTreeColor(t, col);
+          frondsInst.setColorAt(i, col);
+        }
+        trunkInst.instanceMatrix.needsUpdate = collarInst.instanceMatrix.needsUpdate = frondsInst.instanceMatrix.needsUpdate = true;
+        if (frondsInst.instanceColor) frondsInst.instanceColor.needsUpdate = true;
+        treesGroup.add(trunkInst, collarInst, frondsInst);
+      }
+
+      function refreshTreeColors() {
+        if (!frondsInst) return;
+        const col = new THREE.Color();
+        for (let i = 0; i < state.trees.length; i++) {
+          getTreeColor(state.trees[i], col);
+          frondsInst.setColorAt(i, col);
+        }
+        if (frondsInst.instanceColor) frondsInst.instanceColor.needsUpdate = true;
+      }
+
+      // ------------------------------------------------------------------
+      // 6. 3D IRRIGATION PIPES (TubeGeometry) & FLOW SIMULATION
+      // ------------------------------------------------------------------
+      let flowParticles = [];
+
+      function rebuildPipes() {
+        while (pipesGroup.children.length) pipesGroup.remove(pipesGroup.children[0]);
+        while (flowGroup.children.length) flowGroup.remove(flowGroup.children[0]);
+        flowParticles = [];
+
+        const mainMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.35 });
+        const subMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4, metalness: 0.25 });
+        const valveOnMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.6 });
+        const valveOffMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.4 });
+        const particleMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+
+        state.pipes.forEach(pipe => {
+          if (!pipe.points || pipe.points.length < 2) return;
+          const pts3D = pipe.points.map(p => new THREE.Vector3(p.x, getTerrainHeight(p.x, p.z) + 0.55, p.z));
+          const curve = new THREE.CatmullRomCurve3(pts3D);
+          const radius = pipe.pipe_type === 'main' ? 0.45 : 0.28;
+          const tubeGeo = new THREE.TubeGeometry(curve, pts3D.length * 10, radius, 8, false);
+          const mesh = new THREE.Mesh(tubeGeo, pipe.pipe_type === 'main' ? mainMat : subMat);
+          pipesGroup.add(mesh);
+
+          // Valve marker at start of pipe
+          const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4, 12), pipe.is_active ? valveOnMat : valveOffMat);
+          valve.position.copy(pts3D[0]).add(new THREE.Vector3(0, 0.7, 0));
+          pipesGroup.add(valve);
+
+          // Animated Flow Particles if active
+          if (pipe.is_active && state.flowActive) {
+            const count = Math.max(4, Math.floor(curve.getLength() / 12));
+            for (let i = 0; i < count; i++) {
+              const dot = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.45, 8, 8), particleMat);
+              flowGroup.add(dot);
+              flowParticles.push({ mesh: dot, curve, t: i / count, speed: 0.0022 });
+            }
+          }
+        });
+      }
+
+      function updateDraftPipeVisual() {
+        while (draftPipeGroup.children.length) draftPipeGroup.remove(draftPipeGroup.children[0]);
+        document.getElementById('pipe-pts-count').textContent = state.draftPipePoints.length;
+        if (state.draftPipePoints.length === 0) return;
+
+        const pts3D = state.draftPipePoints.map(p => new THREE.Vector3(p.x, getTerrainHeight(p.x, p.z) + 0.7, p.z));
+        pts3D.forEach(pt => {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+          m.position.copy(pt);
+          draftPipeGroup.add(m);
+        });
+        if (pts3D.length >= 2) {
+          const line = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(pts3D),
+            new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+          );
+          draftPipeGroup.add(line);
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // 7. RAYCASTING & INTERACTION
+      // ------------------------------------------------------------------
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let downPos = { x: 0, y: 0 };
+
+      function setPointer(e) {
+        const r = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+        pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+      }
+
+      renderer.domElement.addEventListener('pointerdown', e => {
+        downPos = { x: e.clientX, y: e.clientY };
+        camAnim = null;
+      });
+
+      renderer.domElement.addEventListener('pointermove', e => {
+        setPointer(e);
+        raycaster.setFromCamera(pointer, camera);
+        if (state.isDrawingPipe) {
+          renderer.domElement.style.cursor = 'crosshair';
+          return;
+        }
+        if (!frondsInst) return;
+        const hits = raycaster.intersectObjects([frondsInst, trunkInst]);
+        if (hits.length > 0 && hits[0].instanceId !== undefined) {
+          const t = state.trees[hits[0].instanceId];
+          hoverRing.position.set(t.x, t.y + 0.35, t.z);
+          hoverRing.visible = true;
+          renderer.domElement.style.cursor = 'pointer';
+        } else {
+          hoverRing.visible = false;
+          renderer.domElement.style.cursor = state.activeTool === 'add' ? 'crosshair' : 'grab';
+        }
+      });
+
+      renderer.domElement.addEventListener('pointerup', e => {
+        if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+        setPointer(e);
+        raycaster.setFromCamera(pointer, camera);
+
+        // Pipe Drawing Mode
+        if (state.isDrawingPipe && terrainMesh) {
+          const hits = raycaster.intersectObject(terrainMesh);
+          if (hits.length > 0) {
+            state.draftPipePoints.push({ x: Number(hits[0].point.x.toFixed(2)), z: Number(hits[0].point.z.toFixed(2)) });
+            updateDraftPipeVisual();
+          }
+          return;
+        }
+
+        // Tree Click
+        if (frondsInst && state.activeTool !== 'add') {
+          const hits = raycaster.intersectObjects([frondsInst, trunkInst]);
+          if (hits.length > 0 && hits[0].instanceId !== undefined) {
+            const idx = hits[0].instanceId;
+            if (state.activeTool === 'paint') {
+              state.trees[idx].status = state.paintStatus;
+              rebuildTrees(); updateAllUI();
+              showToast(`เปลี่ยนสถานะ ${state.trees[idx].tree_id} เป็น ${STATUS_META[state.paintStatus].label}`);
+            } else if (state.activeTool === 'delete') {
+              state.trees.splice(idx, 1);
+              state.selectedTreeIndex = -1; selectRing.visible = false;
+              rebuildTrees(); updateAllUI();
+              showToast('ลบต้นปาล์มออกจากแปลงแล้ว');
+              return;
+            }
+            selectTree(idx);
+            return;
+          }
+        }
+
+        // Add Tree Mode
+        if (state.activeTool === 'add' && terrainMesh) {
+          const hits = raycaster.intersectObject(terrainMesh);
+          if (hits.length > 0 && pointInPolygon(hits[0].point.x, hits[0].point.z, state.plotPolygon)) {
+            const pt = hits[0].point;
+            state.trees.push({
+              tree_id: `T-${state.trees.length + 1}`, row_no: 99, tree_no: state.trees.length + 1,
+              zone: getZoneForPoint(pt.x, pt.z), x: pt.x, z: pt.z, status: 'healthy',
+              scale: 0.95, rotY: Math.random() * Math.PI * 2, tintVar: 1.0
+            });
+            rebuildTrees(); selectTree(state.trees.length - 1); updateAllUI();
+            showToast('เพิ่มต้นปาล์มใหม่เรียบร้อยแล้ว');
+          }
+        }
+      });
+
+      function selectTree(idx) {
+        state.selectedTreeIndex = idx;
+        const t = state.trees[idx];
+        if (!t) return;
+        selectRing.position.set(t.x, t.y + 0.4, t.z);
+        selectRing.visible = true;
+        document.getElementById('inspector-empty').classList.add('hidden');
+        document.getElementById('inspector-details').classList.remove('hidden');
+        document.getElementById('insp-id-badge').textContent = t.tree_id;
+        document.getElementById('insp-row-tree').textContent = `แถว ${t.row_no} / ต้น ${t.tree_no}`;
+        document.getElementById('insp-zone').textContent = t.zone;
+        const gps = localToLatLon(t.x, t.z);
+        document.getElementById('insp-latlon').textContent = `${gps.lat.toFixed(6)}, ${gps.lon.toFixed(6)}`;
+        document.getElementById('insp-status-select').value = t.status;
+      }
+
+      // ------------------------------------------------------------------
+      // 8. UI RENDERERS (WATER, SOIL, FERTILIZER, STATS)
+      // ------------------------------------------------------------------
+      function updateAllUI() {
+        // Tree counts
+        let h = 0, hv = 0, rp = 0, sk = 0;
+        const zoneCounts = { 'Zone A': 0, 'Zone B': 0, 'Zone C': 0, 'Zone D': 0 };
+        state.trees.forEach(t => {
+          if (t.status === 'healthy') h++;
+          else if (t.status === 'harvest') hv++;
+          else if (t.status === 'replant') rp++;
+          else sk++;
+          if (t.status !== 'dead' && zoneCounts[t.zone] !== undefined) zoneCounts[t.zone]++;
+        });
+        const activeTotal = h + hv + rp + state.trees.filter(t => t.status === 'sick').length;
+        document.getElementById('kpi-total-trees').textContent = activeTotal.toLocaleString();
+        document.getElementById('cnt-healthy').textContent = h;
+        document.getElementById('cnt-harvest').textContent = hv;
+        document.getElementById('cnt-replant').textContent = rp;
+        document.getElementById('cnt-sick').textContent = sk;
+
+        // Water Sources
+        let totalCur = 0, totalCap = 0;
+        const wsContainer = document.getElementById('water-sources-list');
+        wsContainer.innerHTML = '';
+        state.waterSources.forEach(ws => {
+          totalCur += Number(ws.current_m3) || 0;
+          totalCap += Number(ws.capacity_m3) || 1;
+          const pct = Math.min(100, Math.round((ws.current_m3 / (ws.capacity_m3 || 1)) * 100));
+          const daysLeft = Math.max(1, Math.floor(ws.current_m3 / 160));
+          wsContainer.innerHTML += `
+            <div class="bg-slate-900/70 rounded-xl p-2.5 border border-slate-800 space-y-1">
+              <div class="flex justify-between text-xs">
+                <span class="font-medium text-white">${ws.name}</span>
+                <span class="font-mono text-sky-300">${Number(ws.current_m3).toLocaleString()} ลบ.ม.</span>
+              </div>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-gradient-to-r from-sky-500 to-cyan-400" style="width:${pct}%"></div>
+              </div>
+              <div class="flex justify-between text-[10px] text-slate-400">
+                <span>ความจุ ${Number(ws.capacity_m3).toLocaleString()} ลบ.ม. (${pct}%)</span>
+                <span class="text-emerald-400">ใช้ได้อีก ~${daysLeft} วัน</span>
+              </div>
+            </div>`;
+        });
+        document.getElementById('kpi-water-total').textContent = totalCur.toLocaleString();
+        const overallPct = Math.round((totalCur / (totalCap || 1)) * 100);
+        document.getElementById('water-gauge-pct').textContent = `${overallPct}%`;
+        document.getElementById('water-gauge-arc').setAttribute('stroke-dasharray', `${overallPct}, 100`);
+        document.getElementById('right-water-days').textContent = `น้ำสำรองรวมใช้ได้อีก ~${Math.floor(totalCur / 350)} วัน`;
+
+        // Valves List
+        const vList = document.getElementById('valve-list');
+        vList.innerHTML = '';
+        state.pipes.forEach((p, idx) => {
+          vList.innerHTML += `
+            <div class="flex items-center justify-between bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-800 text-xs">
+              <div>
+                <span class="text-white font-medium">${p.name}</span>
+                <span class="text-[10px] text-slate-400 ml-1">(${p.zone})</span>
+              </div>
+              <button data-pipe-idx="${idx}" class="valve-toggle-btn px-2 py-0.5 rounded-md text-[10px] font-semibold ${p.is_active ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+                ${p.is_active ? 'เปิดน้ำ' : 'ปิด'}
+              </button>
+            </div>`;
+        });
+        document.querySelectorAll('.valve-toggle-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = state.pipes[btn.dataset.pipeIdx];
+            p.is_active = !p.is_active;
+            rebuildPipes();
+            if (state.colorMode === 'water') refreshTreeColors();
+            updateAllUI();
+          });
+        });
+
+        // Recent Irrigation Logs
+        const logList = document.getElementById('recent-irr-logs');
+        logList.innerHTML = '';
+        state.irrigationLogs.slice(0, 4).forEach(l => {
+          logList.innerHTML += `
+            <div class="bg-slate-900/60 rounded-lg p-2 border border-slate-800/80">
+              <div class="flex justify-between">
+                <span class="font-semibold text-cyan-300">${l.zone}</span>
+                <span class="font-mono text-slate-400">${l.date}</span>
+              </div>
+              <div class="text-slate-300 mt-0.5">จ่าย ${l.volume_m3} ลบ.ม. (${l.hours} ชม.) • ฝน ${l.rainfall_mm} มม.</div>
+            </div>`;
+        });
+        if (state.irrigationLogs[0]) {
+          document.getElementById('right-water-today').textContent = `ล่าสุด: ${state.irrigationLogs[0].volume_m3} ลบ.ม. (${state.irrigationLogs[0].zone})`;
+        }
+
+        // Soil Zones
+        const soilList = document.getElementById('soil-zones-list');
+        soilList.innerHTML = '';
+        state.soilZones.forEach(s => {
+          soilList.innerHTML += `
+            <div class="glass-card rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full" style="background:${s.color_hex}"></span>
+                <span class="text-xs font-semibold text-white">${s.zone_name}</span>
+              </div>
+              <div class="text-[11px] text-amber-300 font-medium">${s.soil_type}</div>
+              <div class="grid grid-cols-3 gap-1 text-[10px] font-mono bg-slate-900/60 p-1.5 rounded-lg">
+                <div>pH: <span class="text-white">${s.ph}</span></div>
+                <div>EC: <span class="text-white">${s.ec}</span></div>
+                <div>OM: <span class="text-white">${s.om_percent}%</span></div>
+              </div>
+              <div class="text-[10px] text-slate-400">อุ้มน้ำ: ${s.whc_level} • ${s.note}</div>
+            </div>`;
+        });
+
+        // Fertilizer Plans
+        const fertList = document.getElementById('fert-plans-list');
+        fertList.innerHTML = '';
+        state.fertilizerPlans.forEach((f, idx) => {
+          const treesInZone = zoneCounts[f.zone] || 200;
+          const totalKg = Math.round(treesInZone * Number(f.rate_kg_tree));
+          const bags = Math.ceil(totalKg / 50);
+          const badgeCls = f.status === 'เสร็จสิ้น'
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+            : (f.status === 'กำลังใส่' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40');
+          fertList.innerHTML += `
+            <div class="glass-card rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-white">${f.round_name} • ${f.zone}</span>
+                <button data-fert-idx="${idx}" class="fert-status-btn px-2 py-0.5 rounded-lg text-[10px] border ${badgeCls}">${f.status}</button>
+              </div>
+              <div class="text-[11px] text-cyan-300">สูตร ${f.formula} (${f.rate_kg_tree} กก./ต้น) • เป้าหมาย ${f.target_date}</div>
+              <div class="text-[10px] font-mono text-slate-300 bg-slate-900/60 px-2 py-1 rounded-lg">
+                ${treesInZone} ต้น → ใช้รวม <strong class="text-emerald-400">${totalKg.toLocaleString()} กก.</strong> (${bags} กระสอบ)
+              </div>
+            </div>`;
+        });
+        document.querySelectorAll('.fert-status-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const f = state.fertilizerPlans[btn.dataset.fertIdx];
+            const order = ['รอดำเนินการ', 'กำลังใส่', 'เสร็จสิ้น'];
+            f.status = order[(order.indexOf(f.status) + 1) % 3];
+            if (state.colorMode === 'fertilizer') refreshTreeColors();
+            updateAllUI();
+          });
+        });
+      }
+
+      // ------------------------------------------------------------------
+      // 9. GOOGLE SHEETS API SYNC (GET / POST)
+      // ------------------------------------------------------------------
+      function updateApiStatusBadge(connected, label) {
+        document.getElementById('api-status-dot').className = `w-2 h-2 rounded-full live-dot ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`;
+        document.getElementById('api-status-text').textContent = label;
+      }
+
+      async function syncFromSheets() {
+        if (!state.apiUrl) { showToast('กรุณาวางลิงก์ Google Apps Script API ในแท็บ "ฐานข้อมูล" ก่อน', true); return; }
+        showToast('กำลังดึงข้อมูลจาก Google Sheets...');
+        try {
+          const res = await fetch(`${state.apiUrl}?action=getAll`);
+          const json = await res.json();
+          if (json.status !== 'success') throw new Error(json.message || 'API Error');
+          const d = json.data || {};
+          if (d.WaterSources && d.WaterSources.length) state.waterSources = d.WaterSources;
+          if (d.IrrigationLog && d.IrrigationLog.length) state.irrigationLogs = d.IrrigationLog.reverse();
+          if (d.SoilZones && d.SoilZones.length) state.soilZones = d.SoilZones;
+          if (d.FertilizerPlan && d.FertilizerPlan.length) state.fertilizerPlans = d.FertilizerPlan;
+          if (d.Pipes && d.Pipes.length) {
+            state.pipes = d.Pipes.map(p => ({ ...p, is_active: String(p.is_active) === 'true', points: JSON.parse(p.points_json || '[]') }));
+            rebuildPipes();
+          }
+          if (d.Trees && d.Trees.length) {
+            state.trees = d.Trees.map(t => ({
+              ...t, x: Number(t.x), z: Number(t.z), scale: t.status === 'replant' ? 0.52 : 0.95, rotY: Math.random() * 6.28, tintVar: 1.0
+            }));
+            rebuildTrees();
+          }
+          updateAllUI();
+          updateApiStatusBadge(true, 'Sheets Synced');
+          document.getElementById('sync-last-time').textContent = `ดึงข้อมูลล่าสุด: ${new Date().toLocaleTimeString('th-TH')}`;
+          showToast('ดึงข้อมูลจาก Google Sheets สำเร็จ!');
+        } catch (err) {
+          showToast(`ดึงข้อมูลไม่สำเร็จ: ${err.message}`, true);
+        }
+      }
+
+      async function syncToSheets() {
+        if (!state.apiUrl) { showToast('กรุณาวางลิงก์ Google Apps Script API ก่อน', true); return; }
+        showToast('กำลังบันทึกข้อมูลทั้ง 6 ตารางขึ้น Google Sheets...');
+        try {
+          const payloads = [
+            { sheet: 'WaterSources', rows: state.waterSources },
+            { sheet: 'IrrigationLog', rows: state.irrigationLogs },
+            { sheet: 'SoilZones', rows: state.soilZones },
+            { sheet: 'FertilizerPlan', rows: state.fertilizerPlans },
+            { sheet: 'Pipes', rows: state.pipes.map(p => ({ ...p, points_json: JSON.stringify(p.points) })) },
+            { sheet: 'Trees', rows: state.trees.slice(0, 1500).map(t => { const g = localToLatLon(t.x, t.z); return { ...t, lat: g.lat.toFixed(6), lon: g.lon.toFixed(6) }; }) }
+          ];
+          for (const item of payloads) {
+            await fetch(state.apiUrl, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain' },
+              body: JSON.stringify({ action: 'replaceSheet', sheet: item.sheet, rows: item.rows })
+            });
+          }
+          updateApiStatusBadge(true, 'Sheets Synced');
+          document.getElementById('sync-last-time').textContent = `บันทึกล่าสุด: ${new Date().toLocaleTimeString('th-TH')}`;
+          showToast('ส่งข้อมูลทั้งหมดขึ้น Google Sheets เรียบร้อยแล้ว!');
+        } catch (err) {
+          showToast(`บันทึกไม่สำเร็จ: ${err.message}`, true);
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // 10. CALLOUTS, TOAST & EVENT BINDINGS
+      // ------------------------------------------------------------------
+      const calloutsLayer = document.getElementById('callouts-layer');
+      const CALLOUTS = [
+        { title: 'Zone A & B (ตอนบน)', sub: 'ดินร่วนปนทราย • สระเก็บน้ำ', x: 35, z: -45, col: 'emerald' },
+        { title: 'บ่อพักน้ำ 1 (3,420 ลบ.ม.)', sub: 'สถานีสูบน้ำ Zone C-D', x: 56, z: 78, col: 'cyan' },
+        { title: 'ออฟฟิศ CPI4', sub: 'สำนักงาน & ศูนย์ควบคุม 9R', x: 112, z: 48, col: 'amber' }
+      ];
+      const calloutEls = CALLOUTS.map(c => {
+        const el = document.createElement('div');
+        el.className = 'callout-badge';
+        const dot = c.col === 'amber' ? 'bg-amber-400' : (c.col === 'cyan' ? 'bg-cyan-400' : 'bg-emerald-400');
+        el.innerHTML = `<div class="glass-panel px-2.5 py-1 rounded-xl text-left whitespace-nowrap"><div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${dot}"></span><span class="text-[11px] font-semibold text-white">${c.title}</span></div><div class="text-[10px] text-slate-300 pl-3.5">${c.sub}</div></div><div class="callout-line"></div>`;
+        calloutsLayer.appendChild(el);
+        return { data: c, el };
+      });
+
+      function updateCallouts() {
+        const v = new THREE.Vector3();
+        calloutEls.forEach(item => {
+          v.set(item.data.x, getTerrainHeight(item.data.x, item.data.z) + 8.5, item.data.z).project(camera);
+          if (v.z > 1 || state.isCustomKML) item.el.style.opacity = '0';
+          else {
+            item.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`;
+            item.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+            item.el.style.opacity = '1';
+          }
+        });
+      }
+
+      function showToast(msg, isErr = false) {
+        const el = document.createElement('div');
+        el.className = `px-4 py-2 rounded-xl text-xs font-medium shadow-xl border backdrop-blur-md transition-all duration-300 ${isErr ? 'bg-red-950/90 border-red-500/50 text-red-200' : 'bg-slate-900/90 border-cyan-500/40 text-cyan-200'}`;
+        el.textContent = msg;
+        document.getElementById('toast-container').appendChild(el);
+        setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3000);
+      }
+
+      // Sidebars
+      let leftOpen = window.innerWidth >= 768, rightOpen = window.innerWidth >= 1024;
+      const syncSidebars = () => {
+        document.getElementById('left-sidebar').style.transform = leftOpen ? 'translateX(0)' : 'translateX(-120%)';
+        document.getElementById('right-panel').style.transform = rightOpen ? 'translateX(0)' : 'translateX(120%)';
+      };
+      syncSidebars();
+      document.getElementById('btn-toggle-left').onclick = () => { leftOpen = !leftOpen; syncSidebars(); };
+      document.getElementById('btn-toggle-right').onclick = () => { rightOpen = !rightOpen; syncSidebars(); };
+
+      // Tabs
+      function switchTab(tabName) {
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          const active = b.dataset.tab === tabName;
+          b.className = `tab-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-[10px] font-medium transition ${active ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:text-white border border-transparent'}`;
+        });
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('hidden', c.id !== `tab-${tabName}`));
+      }
+      document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+      document.getElementById('api-status-pill').onclick = () => { leftOpen = true; syncSidebars(); switchTab('sync'); };
+
+      // Color Mode & Elevation & Tools
+      document.querySelectorAll('.colormode-btn').forEach(b => {
+        b.onclick = () => {
+          state.colorMode = b.dataset.colormode;
+          document.querySelectorAll('.colormode-btn').forEach(x => x.className = 'colormode-btn px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700 transition');
+          b.className = 'colormode-btn px-2 py-1.5 rounded-xl text-[11px] font-medium bg-emerald-500/25 text-emerald-300 border border-emerald-500/50 transition';
+          refreshTreeColors();
+        };
+      });
+
+      document.getElementById('slider-elevation').oninput = e => {
+        state.elevationScale = parseFloat(e.target.value);
+        document.getElementById('val-elevation').textContent = `${state.elevationScale.toFixed(1)}x`;
+        buildTerrainAndWater(); buildCPI4Office(); rebuildTrees(); rebuildPipes();
+      };
+
+      document.querySelectorAll('.tool-btn').forEach(b => {
+        b.onclick = () => {
+          state.activeTool = b.dataset.tool;
+          document.querySelectorAll('.tool-btn').forEach(x => x.className = 'tool-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/70 text-slate-300 border border-slate-700');
+          b.className = 'tool-btn py-1.5 rounded-lg text-[11px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
+          document.getElementById('select-paint-status').classList.toggle('hidden', state.activeTool !== 'paint');
+        };
+      });
+      document.getElementById('select-paint-status').onchange = e => state.paintStatus = e.target.value;
+      document.getElementById('insp-status-select').onchange = e => {
+        if (state.selectedTreeIndex < 0) return;
+        state.trees[state.selectedTreeIndex].status = e.target.value;
+        rebuildTrees(); updateAllUI();
+      };
+
+      // Pipe Drawing Controls
+      document.getElementById('btn-start-pipe').onclick = () => {
+        state.isDrawingPipe = true; state.draftPipePoints = [];
+        document.getElementById('pipe-draw-banner').classList.remove('hidden');
+        updateDraftPipeVisual();
+      };
+      document.getElementById('btn-cancel-pipe').onclick = () => {
+        state.isDrawingPipe = false; state.draftPipePoints = [];
+        document.getElementById('pipe-draw-banner').classList.add('hidden');
+        updateDraftPipeVisual();
+      };
+      document.getElementById('btn-finish-pipe').onclick = () => {
+        if (state.draftPipePoints.length < 2) { showToast('กรุณาคลิกวางอย่างน้อย 2 จุด', true); return; }
+        const pType = document.getElementById('pipe-type-select').value;
+        const pZone = document.getElementById('pipe-zone-select').value;
+        state.pipes.push({
+          pipe_id: `P-${state.pipes.length + 1}`,
+          name: `${pType === 'main' ? 'ท่อเมน' : 'ท่อย่อย'} ${pZone}`,
+          pipe_type: pType, zone: pZone, flow_rate_m3h: pType === 'main' ? 40 : 22,
+          is_active: true, points: [...state.draftPipePoints]
+        });
+        state.isDrawingPipe = false; state.draftPipePoints = [];
+        document.getElementById('pipe-draw-banner').classList.add('hidden');
+        updateDraftPipeVisual(); rebuildPipes(); updateAllUI();
+        showToast('บันทึกแนวท่อน้ำ 3 มิติเรียบร้อยแล้ว');
+      };
+
+      const toggleFlow = () => {
+        state.flowActive = !state.flowActive;
+        document.getElementById('btn-toggle-flow').textContent = `จำลองน้ำไหล: ${state.flowActive ? 'เปิด' : 'ปิด'}`;
+        rebuildPipes();
+      };
+      document.getElementById('btn-toggle-flow').onclick = toggleFlow;
+      document.getElementById('btn-quick-flow').onclick = toggleFlow;
+
+      // Water Source & Irrigation Log Forms
+      document.getElementById('log-date').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('btn-add-source-toggle').onclick = () => document.getElementById('add-source-form').classList.toggle('hidden');
+      document.getElementById('btn-save-source').onclick = () => {
+        const name = document.getElementById('ws-name').value.trim();
+        const cap = Number(document.getElementById('ws-cap').value);
+        const cur = Number(document.getElementById('ws-cur').value);
+        if (!name || !cap) { showToast('กรุณากรอกชื่อและความจุแหล่งน้ำ', true); return; }
+        state.waterSources.push({ source_id: `WS-0${state.waterSources.length+1}`, name, type: 'บ่อพักน้ำ', x: 0, z: 0, capacity_m3: cap, current_m3: cur || cap, status: 'ปกติ' });
+        document.getElementById('add-source-form').classList.add('hidden');
+        updateAllUI(); showToast(`เพิ่มแหล่งน้ำ "${name}" แล้ว`);
+      };
+      document.getElementById('btn-save-irr-log').onclick = () => {
+        const vol = Number(document.getElementById('log-vol').value) || 0;
+        const log = {
+          log_id: `L-${state.irrigationLogs.length + 1}`,
+          date: document.getElementById('log-date').value,
+          zone: document.getElementById('log-zone').value,
+          source_id: 'WS-01',
+          hours: Number(document.getElementById('log-hours').value) || 0,
+          volume_m3: vol,
+          rainfall_mm: Number(document.getElementById('log-rain').value) || 0,
+          note: document.getElementById('log-note').value.trim()
+        };
+        state.irrigationLogs.unshift(log);
+        if (state.waterSources[0]) state.waterSources[0].current_m3 = Math.max(0, state.waterSources[0].current_m3 - vol);
+        updateAllUI(); showToast('บันทึกการให้น้ำรายวันเรียบร้อยแล้ว');
+      };
+
+      // Soil Layer Toggle
+      const toggleSoil = () => {
+        state.showSoilLayer = !state.showSoilLayer;
+        document.getElementById('toggle-soil-layer').checked = state.showSoilLayer;
+        redrawTerrainTexture();
+      };
+      document.getElementById('toggle-soil-layer').onchange = e => { state.showSoilLayer = e.target.checked; redrawTerrainTexture(); };
+      document.getElementById('btn-quick-soil').onclick = toggleSoil;
+
+      // Fertilizer Form
+      document.getElementById('btn-add-fert-toggle').onclick = () => document.getElementById('add-fert-form').classList.toggle('hidden');
+      document.getElementById('btn-save-fert').onclick = () => {
+        const round = document.getElementById('f-round').value.trim();
+        const formula = document.getElementById('f-formula').value.trim();
+        if (!round || !formula) { showToast('กรุณากรอกชื่อรอบและสูตรปุ๋ย', true); return; }
+        state.fertilizerPlans.unshift({
+          plan_id: `F-0${state.fertilizerPlans.length + 1}`, round_name: round,
+          zone: document.getElementById('f-zone').value, formula,
+          rate_kg_tree: Number(document.getElementById('f-rate').value) || 3,
+          target_date: document.getElementById('f-date').value || '2026-05-01', status: 'รอดำเนินการ'
+        });
+        document.getElementById('add-fert-form').classList.add('hidden');
+        updateAllUI(); showToast('เพิ่มแผนใส่ปุ๋ยเรียบร้อยแล้ว');
+      };
+
+      // Google Sheets API Controls
+      document.getElementById('input-api-url').value = state.apiUrl;
+      if (state.apiUrl) updateApiStatusBadge(true, 'API Ready');
+      document.getElementById('btn-save-api-url').onclick = () => {
+        state.apiUrl = document.getElementById('input-api-url').value.trim();
+        localStorage.setItem('palm_twin_9r_api_url', state.apiUrl);
+        updateApiStatusBadge(!!state.apiUrl, state.apiUrl ? 'API Ready' : 'Demo Mode');
+        showToast('บันทึกลิงก์ Google Sheets API แล้ว');
+      };
+      document.getElementById('btn-sync-get').onclick = syncFromSheets;
+      document.getElementById('btn-sync-post').onclick = syncToSheets;
+      document.getElementById('btn-quick-sync').onclick = () => state.apiUrl ? syncToSheets() : (leftOpen = true, syncSidebars(), switchTab('sync'));
+
+      // Camera Presets
+      document.getElementById('cam-iso').onclick = () => flyCameraTo(new THREE.Vector3(175, 155, 215), new THREE.Vector3(12, 0, 12));
+      document.getElementById('cam-top').onclick = () => flyCameraTo(new THREE.Vector3(10, 310, 15), new THREE.Vector3(10, 0, 10));
+      document.getElementById('cam-office').onclick = () => flyCameraTo(new THREE.Vector3(145, 36, 95), new THREE.Vector3(110, 3, 46));
+      document.getElementById('cam-water').onclick = () => flyCameraTo(new THREE.Vector3(95, 58, 125), new THREE.Vector3(45, 2, 72));
+      const zoomToSelected = () => {
+        let idx = state.selectedTreeIndex;
+        if (idx < 0) idx = state.trees.findIndex(t => t.status === 'healthy' && Math.abs(t.x - 20) < 35 && Math.abs(t.z - 10) < 35);
+        if (idx < 0) idx = 0;
+        const t = state.trees[idx]; if (!t) return;
+        selectTree(idx);
+        flyCameraTo(new THREE.Vector3(t.x + 8.5, t.y + 5.8, t.z + 9.5), new THREE.Vector3(t.x, t.y + 4.2, t.z));
+      };
+      document.getElementById('cam-inspect').onclick = zoomToSelected;
+      document.getElementById('btn-zoom-selected').onclick = zoomToSelected;
+
+      // Export CSV
+      document.getElementById('btn-export-csv').onclick = () => {
+        const rows = ['tree_id,row_no,tree_no,zone,lat,lon,x,z,status'];
+        state.trees.forEach(t => {
+          const g = localToLatLon(t.x, t.z);
+          rows.push(`${t.tree_id},${t.row_no},${t.tree_no},"${t.zone}",${g.lat.toFixed(6)},${g.lon.toFixed(6)},${t.x.toFixed(2)},${t.z.toFixed(2)},${t.status}`);
+        });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' }));
+        a.download = 'palm_twin_9r_census.csv'; a.click();
+        showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว');
+      };
+
+      // KML / CSV Upload
+      document.getElementById('input-kml').onchange = e => {
+        const f = e.target.files[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = ev => {
+          try {
+            const xml = new DOMParser().parseFromString(ev.target.result, 'text/xml');
+            const node = xml.querySelector('Polygon coordinates') || xml.querySelector('coordinates');
+            if (!node) throw new Error('ไม่พบพิกัดในไฟล์ KML');
+            const pts = [];
+            node.textContent.trim().split(/\s+/).forEach(tok => {
+              const p = tok.split(',');
+              if (p.length >= 2 && !isNaN(parseFloat(p[0]))) pts.push({ lon: parseFloat(p[0]), lat: parseFloat(p[1]) });
+            });
+            const refLat = pts.reduce((a, b) => a + b.lat, 0) / pts.length;
+            const refLon = pts.reduce((a, b) => a + b.lon, 0) / pts.length;
+            state.plotPolygon = pts.map(p => latLonToLocal(p.lat, p.lon, refLat, refLon));
+            state.isCustomKML = true;
+            redrawTerrainTexture(); buildTerrainAndWater(); buildCPI4Office(); generateTrees(); rebuildPipes();
+            showToast(`นำเข้าขอบเขต ${f.name} สำเร็จ`);
+          } catch (err) { showToast(err.message, true); }
+        };
+        r.readAsText(f); e.target.value = '';
+      };
+
+      document.getElementById('input-csv').onchange = e => {
+        const f = e.target.files[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = ev => {
+          const lines = ev.target.result.trim().split(/\r?\n/);
+          const h = lines[0].toLowerCase().split(',').map(s => s.trim());
+          const ix = h.indexOf('x'), iz = h.indexOf('z'), is = h.indexOf('status');
+          if (ix < 0 || iz < 0) { showToast('ไฟล์ CSV ต้องมีคอลัมน์ x และ z', true); return; }
+          state.trees = lines.slice(1).map((l, i) => {
+            const c = l.split(','); const x = parseFloat(c[ix]), z = parseFloat(c[iz]);
+            return { tree_id: `T-${i+1}`, row_no: 1, tree_no: i+1, zone: getZoneForPoint(x, z), x, z, status: STATUS_META[c[is]] ? c[is] : 'healthy', scale: 0.95, rotY: Math.random()*6.28, tintVar: 1 };
+          }).filter(t => !isNaN(t.x));
+          rebuildTrees(); updateAllUI(); showToast(`นำเข้า ${state.trees.length} ต้นสำเร็จ`);
+        };
+        r.readAsText(f); e.target.value = '';
+      };
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ------------------------------------------------------------------
+      // 11. 60 FPS ANIMATION LOOP & INIT
+      // ------------------------------------------------------------------
+      function animate(now) {
+        requestAnimationFrame(animate);
+
+        // Smooth Camera Fly-To
+        if (camAnim) {
+          const t = Math.min(1, (now - camAnim.startTime) / camAnim.duration);
+          const ease = 1 - Math.pow(1 - t, 3);
+          camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+          controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+          if (t >= 1) camAnim = null;
+        }
+
+        // Subtle Water Shimmer
+        const sec = now * 0.0015;
+        waterPlanes.forEach(w => {
+          w.position.y = w.userData.baseY + Math.sin(sec + w.userData.phase) * 0.06;
+        });
+
+        // Glowing Pipe Water Flow Particles
+        flowParticles.forEach(fp => {
+          fp.t = (fp.t + fp.speed) % 1;
+          fp.curve.getPointAt(fp.t, fp.mesh.position);
+        });
+
+        controls.update();
+        updateCallouts();
+        renderer.render(scene, camera);
+      }
+
+      window.onload = () => {
+        redrawTerrainTexture();
+        buildTerrainAndWater();
+        buildCPI4Office();
+        generateTrees();
+        rebuildPipes();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
